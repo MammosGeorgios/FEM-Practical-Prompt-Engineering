@@ -16,6 +16,11 @@
       <h2 id="create-heading">Create Prompt</h2>
       <form id="prompt-form" novalidate>
         <div class="field-group">
+          <label for="model">Model Name <span aria-hidden="true" class="req">*</span></label>
+          <input type="text" id="model" name="model" required maxlength="100" placeholder="e.g. gpt-4o-mini" />
+          <p class="field-error" data-error-for="model" hidden>Model name is required.</p>
+        </div>
+        <div class="field-group">
           <label for="title">Title <span aria-hidden="true" class="req">*</span></label>
           <input type="text" id="title" name="title" required maxlength="120" placeholder="e.g. Blog Outline Generator" />
           <p class="field-error" data-error-for="title" hidden>Title is required.</p>
@@ -49,6 +54,24 @@
         <button type="button" class="icon-btn delete-btn" title="Delete prompt" aria-label="Delete prompt">✕</button>
       </header>
       <p class="card-preview"></p>
+      <dl class="metadata" data-metadata>
+        <div class="metadata__row">
+          <dt>Model</dt>
+          <dd data-meta-model></dd>
+        </div>
+        <div class="metadata__row">
+          <dt>Created</dt>
+          <dd data-meta-created></dd>
+        </div>
+        <div class="metadata__row" data-meta-updated-row hidden>
+          <dt>Updated</dt>
+          <dd data-meta-updated></dd>
+        </div>
+        <div class="metadata__row">
+          <dt>Tokens</dt>
+          <dd data-meta-tokens></dd>
+        </div>
+      </dl>
       <div class="rating-region" aria-label="Rate this prompt"></div>
       <section class="notes" data-notes-section>
         <h4 class="notes__heading">Notes</h4>
@@ -69,6 +92,7 @@
     <p>Local only. Data persists in your browser's localStorage.</p>
   </footer>
 
+  <script src="src/metadata.js" defer></script>
   <script src="app.js" defer></script>
 </body>
 </html>

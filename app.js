@@ -1,5 +1,5 @@
 // Prompt Library - LocalStorage Powered
-// Data schema: Array<{ id:string, title:string, content:string, created:number }>
+// Data schema: Array<{ id:string, title:string, content:string, created:number, metadata?: MetadataObject }>
 
 (function() {
   const STORAGE_KEY = 'prompt-library:v1';
@@ -8,6 +8,7 @@
 
   /** @type {HTMLFormElement} */
   const form = document.getElementById('prompt-form');
+  const modelInput = document.getElementById('model');
   const titleInput = document.getElementById('title');
   const contentInput = document.getElementById('content');
   const promptsContainer = document.getElementById('prompts');
@@ -47,6 +48,12 @@
 
   function validate() {
     let valid = true;
+    if (!modelInput.value.trim()) {
+      showFieldError('model', true);
+      valid = false;
+    } else {
+      showFieldError('model', false);
+    }
 
     if (!titleInput.value.trim()) {
       showFieldError('title', true);
@@ -66,7 +73,7 @@
 
   function showFieldError(fieldName, show) {
     const el = document.querySelector(`[data-error-for="${fieldName}"]`);
-    const input = fieldName === 'title' ? titleInput : contentInput;
+  const input = fieldName === 'title' ? titleInput : (fieldName === 'model' ? modelInput : contentInput);
     if (!el) return;
     el.hidden = !show;
     if (show) {
@@ -187,6 +194,7 @@
       node.dataset.id = prompt.id;
       node.querySelector('.card-title').textContent = prompt.title;
       node.querySelector('.card-preview').textContent = preview(prompt.content);
+      try { ensureMetadata(prompt); renderMetadata(node, prompt); } catch(e) { console.warn('Metadata issue', e); }
       const delBtn = node.querySelector('.delete-btn');
       delBtn.addEventListener('click', () => deletePrompt(prompt.id));
       // rating region
@@ -233,11 +241,19 @@
     e.preventDefault();
     if (!validate()) return;
     const prompts = loadPrompts();
+    let metadata;
+    try {
+      metadata = window.MetadataTracker.trackModel(modelInput.value.trim(), contentInput.value.trim());
+    } catch(err) {
+      alert(err.message);
+      return;
+    }
     const record = {
       id: uuid(),
       title: titleInput.value.trim(),
       content: contentInput.value.trim(),
-      created: Date.now()
+      created: Date.now(),
+      metadata
     };
     prompts.push(record);
     savePrompts(prompts);
@@ -248,11 +264,13 @@
 
   form.addEventListener('submit', handleSubmit);
   form.addEventListener('reset', () => {
+    showFieldError('model', false);
     showFieldError('title', false);
     showFieldError('content', false);
   });
 
   // Input blur validation (gentle)
+  modelInput.addEventListener('blur', () => { if (modelInput.value.trim()) showFieldError('model', false); });
   titleInput.addEventListener('blur', () => { if (titleInput.value.trim()) showFieldError('title', false); });
   contentInput.addEventListener('blur', () => { if (contentInput.value.trim()) showFieldError('content', false); });
 
@@ -407,6 +425,47 @@
       editBtn.hidden = true; saveBtn.hidden = false; cancelBtn.hidden = false;
     } else {
       editBtn.hidden = false; saveBtn.hidden = true; cancelBtn.hidden = true;
+    }
+  }
+
+  /* ================= METADATA SUPPORT ================= */
+  function ensureMetadata(prompt) {
+    if (!prompt.metadata) {
+      try {
+        prompt.metadata = window.MetadataTracker.trackModel('unknown', prompt.content || '');
+        const updated = loadPrompts().map(p => p.id === prompt.id ? prompt : p);
+        savePrompts(updated);
+      } catch(e) {
+        const baseISO = new Date(prompt.created || Date.now()).toISOString();
+        prompt.metadata = { model:'unknown', createdAt:baseISO, updatedAt:baseISO, tokenEstimate:{ min:0, max:0, confidence:'low'} };
+      }
+    }
+  }
+  function fmtHuman(iso) {
+    try { return new Date(iso).toLocaleString(undefined,{ hour12:false, month:'short', day:'2-digit', hour:'2-digit', minute:'2-digit'}); } catch { return ''; }
+  }
+  function renderMetadata(cardNode, prompt) {
+    const metaRoot = cardNode.querySelector('[data-metadata]');
+    if (!metaRoot) return;
+    const meta = prompt.metadata; if (!meta) return;
+    const modelEl = metaRoot.querySelector('[data-meta-model]');
+    const createdEl = metaRoot.querySelector('[data-meta-created]');
+    const updatedRow = metaRoot.querySelector('[data-meta-updated-row]');
+    const updatedEl = metaRoot.querySelector('[data-meta-updated]');
+    const tokensEl = metaRoot.querySelector('[data-meta-tokens]');
+    if (modelEl) modelEl.textContent = meta.model;
+    if (createdEl) createdEl.textContent = fmtHuman(meta.createdAt);
+    if (updatedEl && updatedRow) {
+      if (meta.updatedAt && meta.updatedAt !== meta.createdAt) {
+        updatedEl.textContent = fmtHuman(meta.updatedAt);
+        updatedRow.hidden = false;
+      } else {
+        updatedRow.hidden = true;
+      }
+    }
+    if (tokensEl) {
+      const te = meta.tokenEstimate || { min:0, max:0, confidence:'low' };
+      tokensEl.innerHTML = `<span class="token-confidence-${te.confidence}">${te.min}-${te.max} <abbr title="Estimated tokens">tok</abbr></span>`;
     }
   }
 })();
