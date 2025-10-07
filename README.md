@@ -8,6 +8,12 @@ The overall presentations and material can be found at
 The repo for the workshop codebase is 
 [practical-prompt-engineering-code-exercise](https://github.com/sgoldfarb2-fem/practical-prompt-engineering-code-exercise)
 
+## Some useful papers shown were:
+- [Large Language Models Understand and Can Be Enhanced by Emotional Stimuli](https://arxiv.org/pdf/2307.11760)
+- [Large Language Models are Zero-Shot Reasoners](https://arxiv.org/pdf/2205.11916)
+- [Lost in the Middle: How Language Models Use Long Contexts](https://arxiv.org/pdf/2307.03172)
+- [Large Language Models Are Human-Level Prompt Engineers](https://arxiv.org/pdf/2211.01910)
+
 ## Prompt Library App
 
 Added a simple local-only Prompt Library (HTML/CSS/JS). It lets you:
