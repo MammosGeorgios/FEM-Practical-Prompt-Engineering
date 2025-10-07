@@ -50,6 +50,18 @@
       </header>
       <p class="card-preview"></p>
       <div class="rating-region" aria-label="Rate this prompt"></div>
+      <section class="notes" data-notes-section>
+        <h4 class="notes__heading">Notes</h4>
+        <form class="notes__form" data-note-form novalidate>
+          <label class="visually-hidden" data-note-label>Add note</label>
+          <textarea class="notes__input" rows="2" placeholder="Add a note..." data-note-input></textarea>
+          <div class="notes__form-actions">
+            <button type="submit" class="btn notes__add-btn" data-note-add>Add Note</button>
+            <p class="notes__error" data-note-error hidden></p>
+          </div>
+        </form>
+        <ul class="notes__list" data-notes-list aria-live="polite"></ul>
+      </section>
     </article>
   </template>
 

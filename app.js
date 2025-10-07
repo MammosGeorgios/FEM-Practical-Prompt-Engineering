@@ -4,6 +4,7 @@
 (function() {
   const STORAGE_KEY = 'prompt-library:v1';
   const RATINGS_KEY = 'prompt-ratings:v1'; // { [promptId]: { rating:number, sum:number, count:number } future-proof
+  const NOTES_KEY = 'prompt-notes:v1'; // { [promptId]: [ { id, content, updatedAt } ] }
 
   /** @type {HTMLFormElement} */
   const form = document.getElementById('prompt-form');
@@ -193,10 +194,21 @@
       if (ratingRegion) {
         renderRatingInto(ratingRegion, prompt);
       }
+      // notes section bootstrap (will render after card is in DOM)
+      const notesSection = node.querySelector('[data-notes-section]');
+      if (notesSection) {
+        // attach prompt id to section for delegation
+        notesSection.dataset.promptId = prompt.id;
+      }
       fragment.appendChild(node);
     }
 
     promptsContainer.appendChild(fragment);
+    // render notes after DOM insertion
+    for (const prompt of prompts) {
+      const section = promptsContainer.querySelector(`[data-notes-section][data-prompt-id="${CSS.escape(prompt.id)}"]`);
+      if (section) renderNotes(prompt.id);
+    }
   }
 
   function preview(content) {
@@ -246,4 +258,155 @@
 
   // Initial render
   render();
+
+  /* ================= NOTES FEATURE ================= */
+  function loadAllNotes() {
+    try {
+      const raw = localStorage.getItem(NOTES_KEY);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') return parsed;
+      return {};
+    } catch(e) {
+      console.warn('Failed to load notes', e); return {}; }
+  }
+  function saveAllNotes(obj) {
+    try { localStorage.setItem(NOTES_KEY, JSON.stringify(obj)); }
+    catch(e) { console.warn('Failed to save notes', e); }
+  }
+  function getNotes(promptId) { const store = loadAllNotes(); return Array.isArray(store[promptId]) ? store[promptId] : []; }
+  function addNote(promptId, content) {
+    const trimmed = content.trim(); if (!trimmed) return null;
+    const store = loadAllNotes();
+    const list = Array.isArray(store[promptId]) ? store[promptId] : [];
+    const note = { id: 'note-' + Date.now() + '-' + Math.random().toString(16).slice(2,7), content: trimmed, updatedAt: Date.now() };
+    list.push(note); // newest later; we'll sort when rendering newest first
+    store[promptId] = list; saveAllNotes(store); return note;
+  }
+  function updateNote(promptId, noteId, newContent) {
+    const store = loadAllNotes(); const list = Array.isArray(store[promptId]) ? store[promptId] : [];
+    const idx = list.findIndex(n => n.id === noteId); if (idx === -1) return false;
+    const trimmed = newContent.trim(); if (!trimmed) return false;
+    list[idx].content = trimmed; list[idx].updatedAt = Date.now(); store[promptId] = list; saveAllNotes(store); return true;
+  }
+  function deleteNote(promptId, noteId) {
+    const store = loadAllNotes(); const list = Array.isArray(store[promptId]) ? store[promptId] : [];
+    const next = list.filter(n => n.id !== noteId); store[promptId] = next; saveAllNotes(store); return next.length !== list.length;
+  }
+  function formatTime(ts) {
+    try { return new Date(ts).toLocaleString(undefined, { hour12:false, hour:'2-digit', minute:'2-digit', month:'short', day:'2-digit'}); } catch { return ''; }
+  }
+  function renderNotes(promptId) {
+    const section = promptsContainer.querySelector(`[data-notes-section][data-prompt-id="${CSS.escape(promptId)}"]`);
+    if (!section) return;
+    const listEl = section.querySelector('[data-notes-list]');
+    if (!listEl) return;
+    const notes = getNotes(promptId).slice().sort((a,b)=> b.updatedAt - a.updatedAt);
+    listEl.innerHTML = '';
+    const frag = document.createDocumentFragment();
+    for (const note of notes) {
+      const li = document.createElement('li');
+      li.className = 'note';
+      li.dataset.noteId = note.id;
+      li.innerHTML = `\n        <div class="note__content" data-note-content></div>\n        <div class="note__meta"><span data-note-updated title="Updated ${formatTime(note.updatedAt)}">${formatTime(note.updatedAt)}</span></div>\n        <div class="note__actions">\n          <button type="button" class="note__btn edit" data-note-edit aria-label="Edit note">Edit</button>\n          <button type="button" class="note__btn save" data-note-save hidden aria-label="Save note">Save</button>\n          <button type="button" class="note__btn cancel" data-note-cancel hidden aria-label="Cancel edit">Cancel</button>\n          <button type="button" class="note__btn delete" data-note-delete aria-label="Delete note">Delete</button>\n        </div>`;
+      li.querySelector('[data-note-content]').textContent = note.content;
+      frag.appendChild(li);
+    }
+    listEl.appendChild(frag);
+  }
+  // Event Delegation for notes
+  promptsContainer.addEventListener('submit', (e) => {
+    const formEl = e.target.closest('[data-note-form]');
+    if (!formEl) return;
+    e.preventDefault();
+    const section = formEl.closest('[data-notes-section]');
+    if (!section) return;
+    const promptId = section.dataset.promptId;
+    const input = formEl.querySelector('[data-note-input]');
+    const error = formEl.querySelector('[data-note-error]');
+    if (!input) return;
+    const val = input.value.trim();
+    if (!val) { if (error) { error.textContent = 'Note cannot be empty.'; error.hidden = false; } return; }
+    if (error) error.hidden = true;
+    const note = addNote(promptId, val);
+    if (!note) return; // failed save
+    input.value = '';
+    renderNotes(promptId);
+    highlightNewest(promptId, note.id);
+  });
+  function highlightNewest(promptId, noteId) {
+    const section = promptsContainer.querySelector(`[data-notes-section][data-prompt-id="${CSS.escape(promptId)}"]`);
+    if (!section) return;
+    const listEl = section.querySelector('[data-notes-list]');
+    const li = listEl && listEl.querySelector(`[data-note-id="${CSS.escape(noteId)}"]`);
+    if (li) {
+      li.classList.add('note--highlight');
+      li.addEventListener('animationend', () => li.classList.remove('note--highlight'), { once:true });
+    }
+  }
+  promptsContainer.addEventListener('click', (e) => {
+    const target = e.target;
+    if (!(target instanceof HTMLElement)) return;
+    // Edit
+    if (target.matches('[data-note-edit]')) {
+      const li = target.closest('.note'); if (!li) return;
+      startEdit(li);
+    } else if (target.matches('[data-note-cancel]')) {
+      const li = target.closest('.note'); if (!li) return; cancelEdit(li);
+    } else if (target.matches('[data-note-save]')) {
+      const li = target.closest('.note'); if (!li) return; commitEdit(li);
+    } else if (target.matches('[data-note-delete]')) {
+      const li = target.closest('.note'); if (!li) return; handleDelete(li);
+    }
+  });
+  function startEdit(li) {
+    const contentEl = li.querySelector('[data-note-content]'); if (!contentEl) return;
+    const original = contentEl.textContent;
+    const textarea = document.createElement('textarea');
+    textarea.value = original;
+    textarea.rows = Math.min(6, Math.max(2, original.split(/\n/).length));
+    contentEl.replaceWith(textarea); textarea.focus();
+    toggleButtons(li, 'editing');
+    li.dataset.originalContent = original || '';
+    textarea.addEventListener('keydown', (e) => { if (e.key === 'Escape') { cancelEdit(li); textarea.blur(); } });
+  }
+  function cancelEdit(li) {
+    const textarea = li.querySelector('textarea'); if (!textarea) return;
+    const div = document.createElement('div'); div.className = 'note__content'; div.setAttribute('data-note-content','');
+    div.textContent = li.dataset.originalContent || '';
+    textarea.replaceWith(div);
+    toggleButtons(li, 'view');
+  }
+  function commitEdit(li) {
+    const textarea = li.querySelector('textarea'); if (!textarea) return;
+    const newVal = textarea.value.trim(); if (!newVal) { cancelEdit(li); return; }
+    const promptId = li.closest('[data-notes-section]')?.dataset.promptId; if (!promptId) return;
+    const noteId = li.dataset.noteId;
+    const ok = updateNote(promptId, noteId, newVal);
+    if (ok) {
+      renderNotes(promptId);
+      highlightNewest(promptId, noteId); // highlight updated note
+    }
+  }
+  function handleDelete(li) {
+    if (!confirm('Delete this note?')) return;
+    const promptId = li.closest('[data-notes-section]')?.dataset.promptId; if (!promptId) return;
+    const noteId = li.dataset.noteId;
+    li.classList.add('note--removing');
+    li.addEventListener('animationend', () => {
+      deleteNote(promptId, noteId);
+      renderNotes(promptId);
+    }, { once:true });
+  }
+  function toggleButtons(li, mode) {
+    const editBtn = li.querySelector('[data-note-edit]');
+    const saveBtn = li.querySelector('[data-note-save]');
+    const cancelBtn = li.querySelector('[data-note-cancel]');
+    if (!editBtn || !saveBtn || !cancelBtn) return;
+    if (mode === 'editing') {
+      editBtn.hidden = true; saveBtn.hidden = false; cancelBtn.hidden = false;
+    } else {
+      editBtn.hidden = false; saveBtn.hidden = true; cancelBtn.hidden = true;
+    }
+  }
 })();
