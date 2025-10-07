@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Prompt Library</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="app-header">
+    <h1>Prompt Library</h1>
+  </header>
+
+  <main class="layout">
+    <section class="panel" aria-labelledby="create-heading">
+      <h2 id="create-heading">Create Prompt</h2>
+      <form id="prompt-form" novalidate>
+        <div class="field-group">
+          <label for="title">Title <span aria-hidden="true" class="req">*</span></label>
+          <input type="text" id="title" name="title" required maxlength="120" placeholder="e.g. Blog Outline Generator" />
+          <p class="field-error" data-error-for="title" hidden>Title is required.</p>
+        </div>
+        <div class="field-group">
+          <label for="content">Prompt Content <span aria-hidden="true" class="req">*</span></label>
+          <textarea id="content" name="content" required rows="6" placeholder="Write the full prompt here..."></textarea>
+          <p class="field-error" data-error-for="content" hidden>Content is required.</p>
+        </div>
+        <div class="actions">
+          <button type="submit" class="btn primary" id="save-btn">Save Prompt</button>
+          <button type="reset" class="btn ghost" id="reset-btn">Clear</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="panel" aria-labelledby="library-heading">
+      <div class="panel-head">
+        <h2 id="library-heading">Saved Prompts</h2>
+        <span id="count-badge" class="badge" aria-live="polite" aria-atomic="true">0</span>
+      </div>
+      <div id="empty-state" class="empty" role="status">No prompts saved yet. Add your first prompt above.</div>
+      <div id="prompts" class="cards" aria-live="polite" aria-atomic="false"></div>
+    </section>
+  </main>
+
+  <template id="prompt-card-template">
+    <article class="card" data-id="">
+      <header class="card-header">
+        <h3 class="card-title"></h3>
+        <button type="button" class="icon-btn delete-btn" title="Delete prompt" aria-label="Delete prompt">✕</button>
+      </header>
+      <p class="card-preview"></p>
+    </article>
+  </template>
+
+  <footer class="app-footer">
+    <p>Local only. Data persists in your browser's localStorage.</p>
+  </footer>
+
+  <script src="app.js" defer></script>
+</body>
+</html>
