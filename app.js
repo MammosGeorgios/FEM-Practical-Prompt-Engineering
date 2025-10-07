@@ -5,6 +5,7 @@
   const STORAGE_KEY = 'prompt-library:v1';
   const RATINGS_KEY = 'prompt-ratings:v1'; // { [promptId]: { rating:number, sum:number, count:number } future-proof
   const NOTES_KEY = 'prompt-notes:v1'; // { [promptId]: [ { id, content, updatedAt } ] }
+  const EXPORT_VERSION = 1;
 
   /** @type {HTMLFormElement} */
   const form = document.getElementById('prompt-form');
@@ -15,6 +16,10 @@
   const emptyState = document.getElementById('empty-state');
   const countBadge = document.getElementById('count-badge');
   const cardTemplate = document.getElementById('prompt-card-template');
+  const exportBtn = document.getElementById('export-btn');
+  const importBtn = document.getElementById('import-btn');
+  const importFileInput = document.getElementById('import-file');
+  const msgArea = document.getElementById('import-export-messages');
 
   function loadPrompts() {
     try {
@@ -35,6 +40,36 @@
     } catch(e) {
       console.warn('Failed to save prompts', e);
     }
+  }
+  function loadRatings() {
+    try {
+      const raw = localStorage.getItem(RATINGS_KEY);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') return parsed;
+      return {};
+    } catch(e) {
+      console.warn('Failed to load ratings', e);
+      return {};
+    }
+  }
+  function saveRatings(obj) {
+    try { localStorage.setItem(RATINGS_KEY, JSON.stringify(obj)); }
+    catch(e) { console.warn('Failed to save ratings', e); }
+  }
+  function loadAllNotes() {
+    try {
+      const raw = localStorage.getItem(NOTES_KEY);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') return parsed;
+      return {};
+    } catch(e) {
+      console.warn('Failed to load notes', e); return {}; }
+  }
+  function saveAllNotes(obj) {
+    try { localStorage.setItem(NOTES_KEY, JSON.stringify(obj)); }
+    catch(e) { console.warn('Failed to save notes', e); }
   }
 
   function uuid() {
@@ -84,22 +119,6 @@
   }
 
   // Ratings persistence (per-user simple rating stored separately)
-  function loadRatings() {
-    try {
-      const raw = localStorage.getItem(RATINGS_KEY);
-      if (!raw) return {};
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object') return parsed;
-      return {};
-    } catch(e) {
-      console.warn('Failed to load ratings', e);
-      return {};
-    }
-  }
-  function saveRatings(obj) {
-    try { localStorage.setItem(RATINGS_KEY, JSON.stringify(obj)); }
-    catch(e) { console.warn('Failed to save ratings', e); }
-  }
 
   let ratingsCache = loadRatings(); // shape: { [id]: number }
 
@@ -278,20 +297,6 @@
   render();
 
   /* ================= NOTES FEATURE ================= */
-  function loadAllNotes() {
-    try {
-      const raw = localStorage.getItem(NOTES_KEY);
-      if (!raw) return {};
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object') return parsed;
-      return {};
-    } catch(e) {
-      console.warn('Failed to load notes', e); return {}; }
-  }
-  function saveAllNotes(obj) {
-    try { localStorage.setItem(NOTES_KEY, JSON.stringify(obj)); }
-    catch(e) { console.warn('Failed to save notes', e); }
-  }
   function getNotes(promptId) { const store = loadAllNotes(); return Array.isArray(store[promptId]) ? store[promptId] : []; }
   function addNote(promptId, content) {
     const trimmed = content.trim(); if (!trimmed) return null;
@@ -468,4 +473,197 @@
       tokensEl.innerHTML = `<span class="token-confidence-${te.confidence}">${te.min}-${te.max} <abbr title="Estimated tokens">tok</abbr></span>`;
     }
   }
+
+  /* ================= EXPORT / IMPORT SYSTEM ================= */
+  function computeStats(prompts) {
+    const total = prompts.length;
+    const ratings = loadRatings();
+    const modelUsage = {};
+    let ratingSum = 0; let ratingCount = 0;
+    for (const p of prompts) {
+      if (p.metadata && p.metadata.model) {
+        modelUsage[p.metadata.model] = (modelUsage[p.metadata.model]||0) + 1;
+      }
+      if (ratings[p.id]) { ratingSum += ratings[p.id]; ratingCount++; }
+    }
+    const averageRating = ratingCount ? ratingSum / ratingCount : 0;
+    const mostUsedModel = Object.entries(modelUsage).sort((a,b)=> b[1]-a[1])[0]?.[0] || null;
+    return {
+      totalPrompts: total,
+      averageRating: Number(averageRating.toFixed(2)),
+      mostUsedModel,
+      ratingSampleSize: ratingCount
+    };
+  }
+  function validatePromptRecord(rec) {
+    if (!rec || typeof rec !== 'object') return false;
+    if (typeof rec.id !== 'string' || !rec.id) return false;
+    if (typeof rec.title !== 'string') return false;
+    if (typeof rec.content !== 'string') return false;
+    if (!Number.isFinite(rec.created)) return false;
+    // metadata optional but if present basic checks
+    if (rec.metadata) {
+      const m = rec.metadata;
+      if (typeof m !== 'object') return false;
+      if (typeof m.model !== 'string') return false;
+      if (typeof m.createdAt !== 'string') return false;
+      if (typeof m.updatedAt !== 'string') return false;
+      if (!m.tokenEstimate || typeof m.tokenEstimate !== 'object') return false;
+    }
+    return true;
+  }
+  function buildExportObject() {
+    const prompts = loadPrompts();
+    // ensure metadata for all before export
+    for (const p of prompts) { try { ensureMetadata(p); } catch(_){} }
+    const ratings = loadRatings();
+    const notes = loadAllNotes();
+    const stats = computeStats(prompts);
+    return {
+      type: 'prompt-library-export',
+      version: EXPORT_VERSION,
+      exportedAt: new Date().toISOString(),
+      stats,
+      data: { prompts, ratings, notes }
+    };
+  }
+  function exportData() {
+    try {
+      const obj = buildExportObject();
+      // integrity pass
+      if (!Array.isArray(obj.data.prompts)) throw new Error('Prompts missing');
+      if (!obj.data.prompts.every(validatePromptRecord)) throw new Error('Invalid prompt record detected');
+      const json = JSON.stringify(obj, null, 2);
+      const blob = new Blob([json], { type: 'application/json' });
+      const ts = obj.exportedAt.replace(/[:.]/g,'-');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `prompt-library-export-${ts}.json`;
+      document.body.appendChild(a); a.click(); a.remove();
+      URL.revokeObjectURL(a.href);
+      announce('Export complete.');
+    } catch(e) {
+      console.error(e);
+      announce('Export failed: ' + e.message, true);
+    }
+  }
+  function announce(message, isError) {
+    if (!msgArea) return;
+    msgArea.textContent = message;
+    msgArea.style.color = isError ? 'var(--danger,#ff6b6b)' : 'var(--text-subtle,#ccc)';
+  }
+  function backupCurrentData() {
+    return {
+      prompts: loadPrompts(),
+      ratings: loadRatings(),
+      notes: loadAllNotes()
+    };
+  }
+  function restoreBackup(b) {
+    try { savePrompts(b.prompts); saveRatings(b.ratings); saveAllNotes(b.notes); }
+    catch(e) { console.warn('Restore backup failed', e); }
+  }
+  function handleImportFile(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onerror = () => announce('Failed to read file', true);
+    reader.onload = () => {
+      try {
+        const text = String(reader.result || '');
+        const parsed = JSON.parse(text);
+        importData(parsed);
+      } catch(e) {
+        announce('Import failed: invalid JSON - ' + e.message, true);
+      }
+    };
+    reader.readAsText(file);
+  }
+  function importData(obj) {
+    // structural validation
+    if (!obj || typeof obj !== 'object' || obj.type !== 'prompt-library-export') { announce('Import file type mismatch', true); return; }
+    if (typeof obj.version !== 'number' || obj.version > EXPORT_VERSION) { announce('Unsupported export version', true); return; }
+    if (!obj.data || typeof obj.data !== 'object') { announce('Malformed export data', true); return; }
+    const { prompts, ratings, notes } = obj.data;
+    if (!Array.isArray(prompts)) { announce('Prompts array missing', true); return; }
+    if (!prompts.every(validatePromptRecord)) { announce('One or more prompt records invalid', true); return; }
+    const existing = loadPrompts();
+    const existingIds = new Set(existing.map(p=>p.id));
+    const importIds = new Set(prompts.map(p=>p.id));
+    // Duplicate detection (internal duplicates)
+    if (importIds.size !== prompts.length) { announce('Import aborted: duplicate IDs inside file', true); return; }
+    const conflicts = prompts.filter(p => existingIds.has(p.id));
+    let strategy = 'merge';
+    if (conflicts.length) {
+      // ask user strategy
+      const answer = prompt(`${conflicts.length} ID conflicts detected. Type R to replace conflicting, A to replace ALL existing, or M to merge (keep existing).`, 'M');
+      if (!answer) { announce('Import cancelled.', true); return; }
+      const c = answer.trim().toUpperCase();
+      if (c === 'R') strategy = 'replace-conflicts';
+      else if (c === 'A') strategy = 'replace-all';
+      else strategy = 'merge';
+    } else {
+      // ask if they want replace all optionally
+      const answer = prompt('Import with no conflicts. Type A to replace all existing data, or M to merge.', 'M');
+      if (answer && answer.trim().toUpperCase() === 'A') strategy = 'replace-all';
+    }
+    const backup = backupCurrentData();
+    try {
+      let finalPrompts;
+      if (strategy === 'replace-all') {
+        finalPrompts = prompts;
+      } else if (strategy === 'replace-conflicts') {
+        const map = new Map(existing.map(p=>[p.id,p]));
+        for (const p of prompts) { map.set(p.id, p); }
+        finalPrompts = [...map.values()];
+      } else { // merge (skip conflicts)
+        const existingMap = new Map(existing.map(p=>[p.id,p]));
+        for (const p of prompts) { if (!existingMap.has(p.id)) existingMap.set(p.id,p); }
+        finalPrompts = [...existingMap.values()];
+      }
+      // Ensure metadata exists
+      for (const p of finalPrompts) { try { ensureMetadata(p); } catch(_){} }
+      savePrompts(finalPrompts);
+      if (ratings && typeof ratings === 'object') {
+        const currentRatings = loadRatings();
+        const mergedRatings = { ...currentRatings };
+        for (const [k,v] of Object.entries(ratings)) {
+          if (strategy === 'replace-all') mergedRatings[k] = v; else if (!mergedRatings[k]) mergedRatings[k] = v; else if (strategy === 'replace-conflicts' && existingIds.has(k)) mergedRatings[k] = v;
+        }
+        saveRatings(mergedRatings);
+      }
+      if (notes && typeof notes === 'object') {
+        const currentNotes = loadAllNotes();
+        let finalNotes;
+        if (strategy === 'replace-all') finalNotes = notes; else {
+          finalNotes = { ...currentNotes };
+          for (const [pid,list] of Object.entries(notes)) {
+            if (!Array.isArray(list)) continue;
+            if (strategy === 'replace-conflicts' && existingIds.has(pid)) {
+              finalNotes[pid] = list;
+            } else if (!finalNotes[pid]) {
+              finalNotes[pid] = list;
+            } else if (strategy === 'merge') {
+              // merge non duplicate note IDs
+              const existingNoteIds = new Set((finalNotes[pid]||[]).map(n=>n.id));
+              const toAdd = list.filter(n=> !existingNoteIds.has(n.id));
+              finalNotes[pid] = (finalNotes[pid]||[]).concat(toAdd);
+            }
+          }
+        }
+        saveAllNotes(finalNotes);
+      }
+      render();
+      announce(`Import successful (${prompts.length} prompts). Strategy: ${strategy}.`);
+    } catch(e) {
+      restoreBackup(backup);
+      announce('Import failed, rolled back: ' + e.message, true);
+    }
+  }
+  if (exportBtn) exportBtn.addEventListener('click', exportData);
+  if (importBtn) importBtn.addEventListener('click', () => importFileInput && importFileInput.click());
+  if (importFileInput) importFileInput.addEventListener('change', (e) => {
+    const file = importFileInput.files && importFileInput.files[0];
+    handleImportFile(file);
+    importFileInput.value = '';
+  });
 })();

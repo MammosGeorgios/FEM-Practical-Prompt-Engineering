@@ -41,7 +41,13 @@
       <div class="panel-head">
         <h2 id="library-heading">Saved Prompts</h2>
         <span id="count-badge" class="badge" aria-live="polite" aria-atomic="true">0</span>
+        <div class="import-export-controls" style="display:flex; gap:.5rem; align-items:center; margin-left:auto;">
+          <button type="button" id="export-btn" class="btn small" title="Export all prompts">Export</button>
+          <button type="button" id="import-btn" class="btn small" title="Import prompts from a file">Import</button>
+          <input type="file" id="import-file" accept="application/json,.json" hidden />
+        </div>
       </div>
+      <div id="import-export-messages" role="status" aria-live="polite" class="messages" style="min-height:1.2em;font-size:.85rem;margin:.25rem 0 .75rem;color:var(--text-subtle,#ccc);"></div>
       <div id="empty-state" class="empty" role="status">No prompts saved yet. Add your first prompt above.</div>
       <div id="prompts" class="cards" aria-live="polite" aria-atomic="false"></div>
     </section>
